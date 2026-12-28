@@ -1,32 +1,97 @@
-- name: Build
-  run: |
-    mkdir -p _apk_build/www
-    rsync -a --exclude='_apk_build' --exclude='.git' --exclude='.github' --exclude='*.apk' --exclude='*.aab' --exclude='release.keystore' --exclude='builder-config.json' ./ _apk_build/www/
-    cp capacitor.config.json _apk_build/
-    cp release.keystore _apk_build/
-    cd _apk_build
-    echo '{"name":"app","private":true}' > package.json
-    npm i @capacitor/core @capacitor/cli @capacitor/android
-    npx cap add android
-    npx cap sync android
-    cd android
+name: Build App
 
-    # 1. Вставляем блок signingConfigs ПЕРЕД buildTypes
-    perl -0pi -e 's/(buildTypes\s*\{)/signingConfigs {\n        release {\n            storeFile file("..\/..\/release.keystore")\n            storePassword "keystore_pass_2024"\n            keyAlias "key0"\n            keyPassword "keystore_pass_2024"\n        }\n    }\n\n    $1/' app/build.gradle
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
-    # 2. Внутри buildTypes.release добавляем ссылку на signingConfigs.release
-    perl -0pi -e 's/(buildTypes\s*\{.*?release\s*\{)/$1\n            signingConfig signingConfigs.release/s' app/build.gradle
+permissions:
+  contents: write
 
-    sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle
-    sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
 
-    chmod +x gradlew
-    if [ "$BTYPE" = "aab" ]; then
-      ./gradlew bundleRelease
-      cp app/build/outputs/bundle/release/app-release.aab "../../${APK%.apk}.aab"
-      echo "OUT=${APK%.apk}.aab" >> $GITHUB_ENV
-    else
-      ./gradlew assembleRelease
-      cp app/build/outputs/apk/release/app-release.apk "../../$APK"
-      echo "OUT=$APK" >> $GITHUB_ENV
-    fi
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Ensure keystore
+        run: |
+          if [ ! -f release.keystore ]; then
+            keytool -genkeypair -v -keystore release.keystore -alias key0 -keyalg RSA -keysize 2048 -validity 10000 -storepass "keystore_pass_2024" -keypass "keystore_pass_2024" -dname "CN=App, OU=Dev, O=Dev, L=City, S=State, C=US"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add release.keystore
+            git commit -m "Add release keystore [skip ci]" || true
+            git push || true
+          fi
+
+      - name: Config
+        run: |
+          node -e '
+            const fs=require("fs");
+            let c={appName:"App",appId:"com.app.id",apkName:"app.apk",buildType:"apk"};
+            try{Object.assign(c,JSON.parse(fs.readFileSync("builder-config.json","utf8")))}catch(e){}
+            c.apkName=(c.apkName||"app.apk").replace(/[^a-zA-Z0-9._-]/g,"_");
+            fs.writeFileSync("capacitor.config.json",JSON.stringify({appId:c.appId,appName:c.appName,webDir:"www"}));
+            fs.appendFileSync(process.env.GITHUB_ENV,"APK="+c.apkName+"\nNAME="+c.appName+"\nBTYPE="+c.buildType+"\n");
+          '
+
+      - name: Build
+        run: |
+          mkdir -p _apk_build/www
+          rsync -a --exclude='_apk_build' --exclude='.git' --exclude='.github' --exclude='*.apk' --exclude='*.aab' --exclude='release.keystore' --exclude='builder-config.json' ./ _apk_build/www/
+          cp capacitor.config.json _apk_build/
+          cp release.keystore _apk_build/
+          cd _apk_build
+          echo '{"name":"app","private":true}' > package.json
+          npm i @capacitor/core @capacitor/cli @capacitor/android
+          npx cap add android
+          npx cap sync android
+          cd android
+
+          # Вставляем signingConfigs ПЕРЕД buildTypes
+          perl -0pi -e 's/(buildTypes\s*\{)/signingConfigs {\n        release {\n            storeFile file("..\/..\/release.keystore")\n            storePassword "keystore_pass_2024"\n            keyAlias "key0"\n            keyPassword "keystore_pass_2024"\n        }\n    }\n\n    $1/' app/build.gradle
+
+          # Внутри buildTypes.release добавляем ссылку на signingConfigs.release
+          perl -0pi -e 's/(buildTypes\s*\{.*?release\s*\{)/$1\n            signingConfig signingConfigs.release/s' app/build.gradle
+
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
+
+          chmod +x gradlew
+          if [ "$BTYPE" = "aab" ]; then
+            ./gradlew bundleRelease
+            cp app/build/outputs/bundle/release/app-release.aab "../../${APK%.apk}.aab"
+            echo "OUT=${APK%.apk}.aab" >> $GITHUB_ENV
+          else
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "../../$APK"
+            echo "OUT=$APK" >> $GITHUB_ENV
+          fi
+
+      - name: Create Release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: ${{ env.NAME }} v1.0.${{ github.run_number }}
+          files: ${{ env.OUT }}
