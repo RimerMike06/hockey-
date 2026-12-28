@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Настольный хоккей</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a1425">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Хоккей">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #0a1425; color: #eee;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    user-select: none; -webkit-user-select: none;
+    overflow: hidden; overscroll-behavior: none;
+  }
+  #wrap {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    width: 100%; height: 100%; background: #0a1425;
+  }
+  #hud {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    font-size: 24px; font-weight: bold; background: rgba(0,0,0,0.6);
+    padding: 6px 22px; border-radius: 24px; backdrop-filter: blur(4px);
+    white-space: nowrap; z-index: 10; pointer-events: none;
+  }
+  #hud .user { color: #4af; }
+  #hud .ai { color: #f64; }
+  #hud .sep { color: #556; margin: 0 6px; }
+  canvas {
+    display: block; border-radius: 14px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.7); background: #0e2a4a;
+    cursor: none; touch-action: none;
+  }
+  #fs {
+    position: absolute; top: 14px; right: 14px;
+    background: rgba(0,0,0,0.6); color: #fff;
+    border: 1px solid rgba(255,255,255,0.2); border-radius: 8px;
+    padding: 8px 12px; font-size: 18px; cursor: pointer;
+    z-index: 10; backdrop-filter: blur(4px); line-height: 1;
+  }
+  #hint {
+    position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    color: #6a8ba5; font-size: 12px; text-align: center;
+    z-index: 10; pointer-events: none; max-width: 90vw;
+  }
+  .restart-btn {
+    display: none; padding: 16px 40px; font-size: 20px; font-weight: bold;
+    background: linear-gradient(180deg, #4af, #2a7fd8); color: #fff;
+    border: none; border-radius: 30px; cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.6), 0 0 0 2px rgba(255,255,255,0.15) inset;
+    z-index: 20; white-space: nowrap; letter-spacing: 1px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .restart-btn.show { display: block; }
+  .restart-btn:active { transform: translate(-50%, -50%) scale(0.96); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">
+    <span class="user">ТЫ <span id="s1">0</span></span>
+    <span class="sep">:</span>
+    <span class="ai"><span id="s2">0</span> Я</span>
+  </div>
+  <canvas id="c" width="640" height="900"></canvas>
+  <button id="fs" title="На весь экран">⛶</button>
+  <button id="restart" class="restart-btn">Играть снова</button>
+  <div id="hint">Двигай пальцем — ракетка сдвигается на столько же.</div>
+</div>
+
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const W = canvas.width, H = canvas.height;
+
+const STAND_W = 70, WALL = 8;
+const FIELD_L = STAND_W, FIELD_R = W - STAND_W;
+const FIELD_W = FIELD_R - FIELD_L;
+const FIELD_CX = FIELD_L + FIELD_W / 2;
+const PLAY_L = FIELD_L + WALL, PLAY_R = FIELD_R - WALL;
+
+const GOAL_W = 200;
+const GOAL_LEFT = FIELD_L + (FIELD_W - GOAL_W) / 2;
+const GOAL_RIGHT = GOAL_LEFT + GOAL_W;
+
+const PADDLE_R = 30, PUCK_R = 16, MAX_SCORE = 7, MAX_PADDLE_SPEED = 900;
+
+const FAN_EMOJIS = ["😀","😁","😂","🤣","😊","😇","🙂","😉","😍","🤩","😎","🥳","😄","😃","🤗","😸"];
+const EMOJI_FONT = '24px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+
+let user = { x: FIELD_CX, y: H - 150, vx: 0, vy: 0, r: PADDLE_R };
+let ai   = { x: FIELD_CX, y: 150,     vx: 0, vy: 0, r: PADDLE_R };
+let puck = { x: FIELD_CX, y: H/2,     vx: 0, vy: 0, r: PUCK_R };
+
+let scoreUser = 0, scoreAI = 0;
+let state = "serve", goalTimer = 1.0;
+let conceder = Math.random() < 0.5 ? "user" : "ai";
+
+let aiHoldTime = 0, aiRetreat = 0;
+const AI_HOLD_LIMIT = 2.0, AI_RETREAT_TIME = 1.4;
+const AI_KICK_MIN = 300, AI_KICK_MAX = 480;
+
+let lastPx = null, lastPy = null;
+let pendingDx = 0, pendingDy = 0;
+
+let fans = null, fanTime = 0;
+let cheerTimerLeft = 0, cheerTimerRight = 0;
+const CHEER_BASE = 2.0;
+
+const restartBtn = document.getElementById("restart");
+
+function buildFans() {
+  fans = { left: [], right: [] };
+  const cols = 2, colStep = STAND_W / cols, rowStep = 42;
+  const rows = Math.ceil(H / rowStep);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = (r * cols + c) % FAN_EMOJIS.length;
+      const baseY = 22 + r * rowStep;
+      const baseX = colStep * (c + 0.5);
+      fans.left.push({
+        x: baseX, y: baseY, emoji: FAN_EMOJIS[idx],
+        phase: Math.random() * Math.PI * 2,
+        freq: 1.8 + Math.random() * 2.2,
+        amp: 3 + Math.random() * 3,
+        rotAmp: 0.08 + Math.random() * 0.12,
+        rotFreq: 1 + Math.random() * 1.5
+      });
+      fans.right.push({
+        x: FIELD_R + baseX, y: baseY,
+        emoji: FAN_EMOJIS[(idx + 7) % FAN_EMOJIS.length],
+        phase: Math.random() * Math.PI * 2,
+        freq: 1.8 + Math.random() * 2.2,
+        amp: 3 + Math.random() * 3,
+        rotAmp: 0.08 + Math.random() * 0.12,
+        rotFreq: 1 + Math.random() * 1.5
+      });
+    }
+  }
+}
+buildFans();
+
+function triggerCheer(side, dur) {
+  if (side === "left") cheerTimerLeft = Math.max(cheerTimerLeft, dur);
+  else cheerTimerRight = Math.max(cheerTimerRight, dur);
+}
+
+function showRestart(show) {
+  if (show) { restartBtn.classList.add("show"); positionRestartBtn(); }
+  else restartBtn.classList.remove("show");
+}
+
+function positionRestartBtn() {
+  if (!restartBtn.classList.contains("show")) return;
+  const rect = canvas.getBoundingClientRect();
+  restartBtn.style.position = "fixed";
+  restartBtn.style.left = (rect.left + rect.width / 2) + "px";
+  restartBtn.style.top  = (rect.top + rect.height * 0.62) + "px";
+  restartBtn.style.transform = "translate(-50%, -50%)";
+}
+
+function resetGame() {
+  scoreUser = 0; scoreAI = 0;
+  document.getElementById("s1").textContent = 0;
+  document.getElementById("s2").textContent = 0;
+  user.x = FIELD_CX; user.y = H - 150; user.vx = 0; user.vy = 0;
+  ai.x = FIELD_CX; ai.y = 150; ai.vx = 0; ai.vy = 0;
+  puck.x = FIELD_CX; puck.y = H/2; puck.vx = 0; puck.vy = 0;
+  conceder = Math.random() < 0.5 ? "user" : "ai";
+  aiHoldTime = 0; aiRetreat = 0;
+  pendingDx = 0; pendingDy = 0; lastPx = null; lastPy = null;
+  cheerTimerLeft = 0; cheerTimerRight = 0;
+  state = "serve"; goalTimer = 1.0;
+  showRestart(false);
+}
+
+function endGame() {
+  state = "over";
+  puck.x = FIELD_CX; puck.y = H/2; puck.vx = 0; puck.vy = 0;
+  if (scoreUser > scoreAI) triggerCheer("right", 999);
+  else triggerCheer("left", 999);
+  showRestart(true);
+}
+
+function onPointer(cx, cy) {
+  if (lastPx !== null) {
+    const r = canvas.getBoundingClientRect();
+    const sx = W / r.width, sy = H / r.height;
+    pendingDx += (cx - lastPx) * sx;
+    pendingDy += (cy - lastPy) * sy;
+  }
+  lastPx = cx; lastPy = cy;
+}
+window.addEventListener("mousemove", e => onPointer(e.clientX, e.clientY));
+window.addEventListener("touchmove", e => {
+  e.preventDefault();
+  onPointer(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+window.addEventListener("touchstart", e => {
+  lastPx = e.touches[0].clientX; lastPy = e.touches[0].clientY;
+  pendingDx = 0; pendingDy = 0;
+}, { passive: true });
+window.addEventListener("mouseenter", e => {
+  lastPx = e.clientX; lastPy = e.clientY;
+  pendingDx = 0; pendingDy = 0;
+});
+document.addEventListener("keydown", e => {
+  if (e.key === " " && state === "over") { resetGame(); e.preventDefault(); }
+});
+restartBtn.addEventListener("click", () => { if (state === "over") resetGame(); });
+
+function updateUser(dt) {
+  const dtu = Math.max(dt, 0.001);
+  const maxStep = MAX_PADDLE_SPEED * dtu;
+  const pdist = Math.hypot(pendingDx, pendingDy);
+  let stepX = pendingDx, stepY = pendingDy;
+  if (pdist > maxStep && pdist > 0) {
+    const sc = maxStep / pdist;
+    stepX *= sc; stepY *= sc;
+  }
+  pendingDx -= stepX; pendingDy -= stepY;
+  const oldX = user.x, oldY = user.y;
+  user.x += stepX; user.y += stepY;
+  user.x = Math.max(PLAY_L + user.r, Math.min(PLAY_R - user.r, user.x));
+  user.y = Math.max(H/2 + user.r, Math.min(H - WALL - user.r, user.y));
+  user.vx = (user.x - oldX) / dtu;
+  user.vy = (user.y - oldY) / dtu;
+}
+
+function updateAI(dt) {
+  const nearPuck = Math.hypot(puck.x - ai.x, puck.y - ai.y) < ai.r + puck.r + 10;
+  if (nearPuck && state === "play" && aiRetreat <= 0) aiHoldTime += dt;
+  else if (!nearPuck) aiHoldTime = 0;
+
+  if (aiHoldTime > AI_HOLD_LIMIT && aiRetreat <= 0) {
+    aiRetreat = AI_RETREAT_TIME;
+    aiHoldTime = 0;
+    const baseAngle = Math.atan2(puck.y - ai.y, puck.x - ai.x);
+    const spread = (Math.random() - 0.5) * Math.PI * 1.2;
+    const angle = baseAngle + spread;
+    const speed = AI_KICK_MIN + Math.random() * (AI_KICK_MAX - AI_KICK_MIN);
+    puck.vx = Math.cos(angle) * speed;
+    puck.vy = Math.sin(angle) * speed;
+    puck.x = ai.x + Math.cos(baseAngle) * (ai.r + puck.r + 2);
+    puck.y = ai.y + Math.sin(baseAngle) * (ai.r + puck.r + 2);
+    puck.x = Math.max(PLAY_L + puck.r, Math.min(PLAY_R - puck.r, puck.x));
+    puck.y = Math.max(WALL + puck.r, Math.min(H - WALL - puck.r, puck.y));
+  }
+
+  let tx, ty;
+  if (aiRetreat > 0) {
+    aiRetreat -= dt;
+    let rtx = FIELD_CX, rty = 130;
+    if (Math.hypot(puck.x - rtx, puck.y - rty) < 140) {
+      rtx = puck.x > FIELD_CX ? FIELD_L + 20 : FIELD_R - 20;
+      rty = 90;
+    }
+    tx = rtx; ty = rty;
+  } else {
+    const homeX = FIELD_CX, homeY = 130;
+    if (state === "play" && puck.y < H * 0.55) { tx = puck.x; ty = puck.y - 20; }
+    else { tx = homeX; ty = homeY; }
+  }
+
+  const dx = tx - ai.x, dy = ty - ai.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > 1) {
+    const sp = Math.min(450, dist * 12);
+    ai.x += (dx / dist) * sp * dt;
+    ai.y += (dy / dist) * sp * dt;
+  }
+  ai.x = Math.max(PLAY_L + ai.r, Math.min(PLAY_R - ai.r, ai.x));
+  ai.y = Math.max(WALL + ai.r, Math.min(H/2 - ai.r, ai.y));
+}
+
+function updatePuck(dt) {
+  puck.x += puck.vx * dt; puck.y += puck.vy * dt;
+  const decay = Math.pow(0.995, 60 * dt);
+  puck.vx *= decay; puck.vy *= decay;
+
+  if (puck.x - puck.r < PLAY_L) { puck.x = PLAY_L + puck.r; puck.vx = -puck.vx * 0.92; }
+  if (puck.x + puck.r > PLAY_R) { puck.x = PLAY_R - puck.r; puck.vx = -puck.vx * 0.92; }
+
+  if (puck.y - puck.r < WALL) {
+    if (puck.x > GOAL_LEFT && puck.x < GOAL_RIGHT) {
+      scoreUser++;
+      document.getElementById("s1").textContent = scoreUser;
+      conceder = "ai";
+      aiHoldTime = 0; aiRetreat = 0;
+      triggerCheer("right", CHEER_BASE);
+      if (scoreUser >= MAX_SCORE) { endGame(); return; }
+      state = "goal"; goalTimer = 1.2;
+      puck.x = FIELD_CX; puck.y = H/2; puck.vx = 0; puck.vy = 0;
+      return;
+    } else { puck.y = WALL + puck.r; puck.vy = -puck.vy * 0.92; }
+  }
+
+  if (puck.y + puck.r > H - WALL) {
+    if (puck.x > GOAL_LEFT && puck.x < GOAL_RIGHT) {
+      scoreAI++;
+      document.getElementById("s2").textContent = scoreAI;
+      conceder = "user";
+      aiHoldTime = 0; aiRetreat = 0;
+      triggerCheer("left", CHEER_BASE);
+      if (scoreAI >= MAX_SCORE) { endGame(); return; }
+      state = "goal"; goalTimer = 1.2;
+      puck.x = FIELD_CX; puck.y = H/2; puck.vx = 0; puck.vy = 0;
+      return;
+    } else { puck.y = H - WALL - puck.r; puck.vy = -puck.vy * 0.92; }
+  }
+
+  const sp = Math.hypot(puck.vx, puck.vy);
+  if (sp > 950) { puck.vx = puck.vx / sp * 950; puck.vy = puck.vy / sp * 950; }
+}
+
+function collidePaddle(paddle) {
+  const dx = puck.x - paddle.x, dy = puck.y - paddle.y;
+  const dist = Math.hypot(dx, dy);
+  const minDist = puck.r + paddle.r;
+  if (dist >= minDist || dist === 0) return;
+  const nx = dx / dist, ny = dy / dist;
+  const overlap = minDist - dist + 0.1;
+  puck.x += nx * overlap; puck.y += ny * overlap;
+  const dot = puck.vx * nx + puck.vy * ny;
+  if (dot < 0) { puck.vx -= 2 * dot * nx; puck.vy -= 2 * dot * ny; }
+  const pDot = paddle.vx * nx + paddle.vy * ny;
+  if (pDot > 0) { puck.vx += pDot * nx * 0.7; puck.vy += pDot * ny * 0.7; }
+  const sp = Math.hypot(puck.vx, puck.vy);
+  if (sp > 950) { puck.vx = puck.vx / sp * 950; puck.vy = puck.vy / sp * 950; }
+}
+
+function serve() {
+  puck.x = FIELD_CX; puck.y = H/2;
+  const speed = 160;
+  const angle = (Math.random() - 0.5) * 0.9;
+  puck.vx = Math.sin(angle) * speed;
+  if (conceder === "user") puck.vy = Math.cos(angle) * speed;
+  else puck.vy = -Math.cos(angle) * speed;
+  state = "play";
+}
+
+function drawFans(side) {
+  const isLeft = side === "left";
+  const standX = isLeft ? 0 : FIELD_R;
+  const team = isLeft ? "255,90,60" : "60,160,255";
+  const list = fans[side];
+  const cheer = isLeft ? cheerTimerLeft : cheerTimerRight;
+  const cheerAmt = cheer > 0 ? Math.min(1, cheer) : 0;
+
+  const grad = ctx.createLinearGradient(standX, 0, standX + STAND_W, 0);
+  if (isLeft) {
+    grad.addColorStop(0, `rgba(${team},0.45)`);
+    grad.addColorStop(1, `rgba(${team},0.12)`);
+  } else {
+    grad.addColorStop(0, `rgba(${team},0.12)`);
+    grad.addColorStop(1, `rgba(${team},0.45)`);
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(standX, 0, STAND_W, H);
+
+  ctx.fillStyle = "rgba(0,0,0,0.10)";
+  for (let y = 0; y < H; y += 42) ctx.fillRect(standX, y, STAND_W, 2);
+
+  ctx.font = EMOJI_FONT;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  const waveY = ((fanTime * 220) % (H + 240)) - 120;
+
+  for (const f of list) {
+    let amp = f.amp, freq = f.freq, tilt = 0;
+    if (cheerAmt > 0) {
+      amp *= 1 + cheerAmt * 1.3;
+      freq *= 1 + cheerAmt * 0.5;
+      tilt += Math.sin(fanTime * 9 + f.phase) * 0.15 * cheerAmt;
+    }
+    const wd = Math.abs(f.y - waveY);
+    if (wd < 90) {
+      const k = 1 - wd / 90;
+      amp += k * 10;
+      tilt += k * 0.22;
+    }
+    const bounce = Math.sin(fanTime * freq + f.phase) * amp;
+    const wobble = Math.sin(fanTime * f.rotFreq + f.phase) * f.rotAmp + tilt;
+    ctx.save();
+    ctx.translate(f.x, f.y + bounce);
+    ctx.rotate(wobble);
+    ctx.fillText(f.emoji, 0, 0);
+    ctx.restore();
+  }
+
+  ctx.strokeStyle = "rgba(0,0,0,0.35)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  const borderX = isLeft ? STAND_W : FIELD_R;
+  ctx.moveTo(borderX, 0);
+  ctx.lineTo(borderX, H);
+  ctx.stroke();
+}
+
+function drawField() {
+  drawFans("left");
+  drawFans("right");
+
+  const g = ctx.createRadialGradient(FIELD_CX, H/2, 100, FIELD_CX, H/2, H * 0.7);
+  g.addColorStop(0, "#1a4a7a");
+  g.addColorStop(1, "#0a2a4a");
+  ctx.fillStyle = g;
+  ctx.fillRect(FIELD_L, 0, FIELD_W, H);
+
+  ctx.strokeStyle = "rgba(255,255,255,0.12)";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(FIELD_L, H/2); ctx.lineTo(FIELD_R, H/2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(FIELD_CX, H/2, 70, 0, Math.PI * 2); ctx.stroke();
+
+  ctx.fillStyle = "rgba(255,90,60,0.14)";
+  ctx.fillRect(GOAL_LEFT, 0, GOAL_W, 70);
+  ctx.fillStyle = "rgba(60,160,255,0.14)";
+  ctx.fillRect(GOAL_LEFT, H - 70, GOAL_W, 70);
+
+  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  ctx.fillRect(GOAL_LEFT, 0, GOAL_W, WALL);
+  ctx.fillRect(GOAL_LEFT, H - WALL, GOAL_W, WALL);
+
+  ctx.strokeStyle = "#5a9bd8";
+  ctx.lineWidth = WALL;
+  ctx.lineCap = "round";
+
+  ctx.beginPath(); ctx.moveTo(FIELD_L + WALL/2, 0); ctx.lineTo(FIELD_L + WALL/2, H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(FIELD_R - WALL/2, 0); ctx.lineTo(FIELD_R - WALL/2, H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(FIELD_L + WALL/2, WALL/2); ctx.lineTo(GOAL_LEFT, WALL/2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(GOAL_RIGHT, WALL/2); ctx.lineTo(FIELD_R - WALL/2, WALL/2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(FIELD_L + WALL/2, H - WALL/2); ctx.lineTo(GOAL_LEFT, H - WALL/2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(GOAL_RIGHT, H - WALL/2); ctx.lineTo(FIELD_R - WALL/2, H - WALL/2); ctx.stroke();
+
+  ctx.fillStyle = "#f64";
+  ctx.fillRect(GOAL_LEFT - 6, 0, 8, WALL + 6);
+  ctx.fillRect(GOAL_RIGHT - 2, 0, 8, WALL + 6);
+  ctx.fillStyle = "#4af";
+  ctx.fillRect(GOAL_LEFT - 6, H - WALL - 6, 8, WALL + 6);
+  ctx.fillRect(GOAL_RIGHT - 2, H - WALL - 6, 8, WALL + 6);
+}
+
+function drawPaddle(p, color, glow) {
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 6, 0, Math.PI * 2); ctx.fillStyle = glow; ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x + 3, p.y + 3, p.r, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r - 4, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.45, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fill();
+}
+
+function drawPuck() {
+  ctx.beginPath(); ctx.arc(puck.x + 2, puck.y + 3, puck.r, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fill();
+  ctx.beginPath(); ctx.arc(puck.x, puck.y, puck.r, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+  ctx.beginPath(); ctx.arc(puck.x, puck.y, puck.r - 3, 0, Math.PI * 2); ctx.strokeStyle = "#bbb"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(puck.x, puck.y, 4, 0, Math.PI * 2); ctx.fillStyle = "#999"; ctx.fill();
+}
+
+function drawHoldIndicator() {
+  if (state === "play" && aiHoldTime > 0.4 && aiRetreat <= 0) {
+    const t = Math.min(1, aiHoldTime / AI_HOLD_LIMIT);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(ai.x, ai.y, ai.r + 14, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(255,220,60,0.25)"; ctx.lineWidth = 6; ctx.stroke();
+    ctx.beginPath(); ctx.arc(ai.x, ai.y, ai.r + 14, -Math.PI/2, -Math.PI/2 + Math.PI * 2 * t);
+    ctx.strokeStyle = "rgba(255,220,60,0.95)"; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.stroke();
+    ctx.restore();
+  }
+  if (aiRetreat > 0) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(ai.x, ai.y, ai.r + 14, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(160,160,160,0.5)"; ctx.lineWidth = 4;
+    ctx.setLineDash([6, 6]); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function draw() {
+  drawField();
+  drawPuck();
+  drawPaddle(user, "#4af", "rgba(80,180,255,0.18)");
+  drawPaddle(ai, "#f64", "rgba(255,100,60,0.18)");
+  drawHoldIndicator();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  if (state === "goal") {
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.fillRect(FIELD_L, H/2 - 50, FIELD_W, 100);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 52px sans-serif";
+    ctx.fillText("ГОЛ!", FIELD_CX, H/2);
+  }
+  if (state === "serve") {
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.font = "bold 26px sans-serif";
+    ctx.fillText("Приготовься...", FIELD_CX, H/2 - 90);
+  }
+  if (state === "over") {
+    ctx.fillStyle = "rgba(0,0,0,0.78)";
+    ctx.fillRect(FIELD_L, 0, FIELD_W, H);
+    const win = scoreUser > scoreAI;
+    ctx.fillStyle = win ? "#4af" : "#f64";
+    ctx.font = "bold 50px sans-serif";
+    ctx.fillText(win ? "ТЫ ПОБЕДИЛ! 🏆" : "Я ПОБЕДИЛ! 🏆", FIELD_CX, H/2 - 40);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 32px sans-serif";
+    ctx.fillText(`Итог:  ${scoreUser} : ${scoreAI}`, FIELD_CX, H/2 + 20);
+  }
+}
+
+let lastT = performance.now();
+function loop(t) {
+  const dt = Math.min(0.033, (t - lastT) / 1000);
+  lastT = t;
+
+  fanTime += dt;
+  if (cheerTimerLeft > 0) cheerTimerLeft -= dt;
+  if (cheerTimerRight > 0) cheerTimerRight -= dt;
+
+  if (state !== "over") {
+    const dtu = Math.max(dt, 0.001);
+    const ax = ai.x, ay = ai.y;
+    updateUser(dt);
+    updateAI(dt);
+    ai.vx = (ai.x - ax) / dtu;
+    ai.vy = (ai.y - ay) / dtu;
+
+    if (state === "play") {
+      updatePuck(dt);
+      if (state === "play") {
+        collidePaddle(user);
+        collidePaddle(ai);
+      }
+    } else if (state === "goal" || state === "serve") {
+      goalTimer -= dt;
+      if (goalTimer <= 0) serve();
+    }
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+const fsBtn = document.getElementById("fs");
+fsBtn.addEventListener("click", () => {
+  if (!document.fullscreenElement) document.getElementById("wrap").requestFullscreen().catch(() => {});
+  else document.exitFullscreen();
+});
+document.addEventListener("fullscreenchange", () => {
+  fsBtn.textContent = document.fullscreenElement ? "✕" : "⛶";
+  setTimeout(() => { resize(); positionRestartBtn(); }, 60);
+});
+
+function resize() {
+  const pad = 40;
+  const availW = window.innerWidth - pad * 2;
+  const availH = window.innerHeight - pad * 2;
+  const aspect = W / H;
+  let cw, ch;
+  if (availW / availH > aspect) { ch = availH; cw = ch * aspect; }
+  else { cw = availW; ch = cw / aspect; }
+  canvas.style.width = cw + "px";
+  canvas.style.height = ch + "px";
+}
+window.addEventListener("resize", () => { resize(); positionRestartBtn(); });
+window.addEventListener("orientationchange", () => setTimeout(() => { resize(); positionRestartBtn(); }, 100));
+resize();
+
+draw();
+requestAnimationFrame(loop);
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(e => console.warn("SW:", e));
+  });
+}
+</script>
+</body>
+</html>
