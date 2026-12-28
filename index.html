@@ -43,7 +43,6 @@
     padding: 8px 12px; font-size: 18px; cursor: pointer;
     z-index: 10; backdrop-filter: blur(4px); line-height: 1;
   }
-  #fs:hover { background: rgba(0,0,0,0.85); }
   #hint {
     position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
     color: #6a8ba5; font-size: 12px; text-align: center;
@@ -332,4 +331,255 @@ function collidePaddle(paddle) {
   const pDot = paddle.vx * nx + paddle.vy * ny;
   if (pDot > 0) { puck.vx += pDot * nx * 0.7; puck.vy += pDot * ny * 0.7; }
   const sp = Math.hypot(puck.vx, puck.vy);
-  if (sp > 950) { puck.vx
+  if (sp > 950) { puck.vx = puck.vx / sp * 950; puck.vy = puck.vy / sp * 950; }
+}
+
+function serve() {
+  puck.x = FIELD_CX; puck.y = H/2;
+  const speed = 160;
+  const angle = (Math.random() - 0.5) * 0.9;
+  puck.vx = Math.sin(angle) * speed;
+  if (conceder === "user") puck.vy = Math.cos(angle) * speed;
+  else puck.vy = -Math.cos(angle) * speed;
+  state = "play";
+}
+
+function drawFans(side) {
+  const isLeft = side === "left";
+  const standX = isLeft ? 0 : FIELD_R;
+  const team = isLeft ? "255,90,60" : "60,160,255";
+  const list = fans[side];
+  const cheer = isLeft ? cheerTimerLeft : cheerTimerRight;
+  const cheerAmt = cheer > 0 ? Math.min(1, cheer) : 0;
+
+  const grad = ctx.createLinearGradient(standX, 0, standX + STAND_W, 0);
+  if (isLeft) {
+    grad.addColorStop(0, `rgba(${team},0.45)`);
+    grad.addColorStop(1, `rgba(${team},0.12)`);
+  } else {
+    grad.addColorStop(0, `rgba(${team},0.12)`);
+    grad.addColorStop(1, `rgba(${team},0.45)`);
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(standX, 0, STAND_W, H);
+
+  ctx.fillStyle = "rgba(0,0,0,0.10)";
+  for (let y = 0; y < H; y += 42) ctx.fillRect(standX, y, STAND_W, 2);
+
+  ctx.font = EMOJI_FONT;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  const waveY = ((fanTime * 220) % (H + 240)) - 120;
+
+  for (const f of list) {
+    let amp = f.amp, freq = f.freq, tilt = 0;
+    if (cheerAmt > 0) {
+      amp *= 1 + cheerAmt * 1.3;
+      freq *= 1 + cheerAmt * 0.5;
+      tilt += Math.sin(fanTime * 9 + f.phase) * 0.15 * cheerAmt;
+    }
+    const wd = Math.abs(f.y - waveY);
+    if (wd < 90) {
+      const k = 1 - wd / 90;
+      amp += k * 10;
+      tilt += k * 0.22;
+    }
+    const bounce = Math.sin(fanTime * freq + f.phase) * amp;
+    const wobble = Math.sin(fanTime * f.rotFreq + f.phase) * f.rotAmp + tilt;
+    ctx.save();
+    ctx.translate(f.x, f.y + bounce);
+    ctx.rotate(wobble);
+    ctx.fillText(f.emoji, 0, 0);
+    ctx.restore();
+  }
+
+  ctx.strokeStyle = "rgba(0,0,0,0.35)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  const borderX = isLeft ? STAND_W : FIELD_R;
+  ctx.moveTo(borderX, 0);
+  ctx.lineTo(borderX, H);
+  ctx.stroke();
+}
+
+function drawField() {
+  drawFans("left");
+  drawFans("right");
+
+  const g = ctx.createRadialGradient(FIELD_CX, H/2, 100, FIELD_CX, H/2, H * 0.7);
+  g.addColorStop(0, "#1a4a7a");
+  g.addColorStop(1, "#0a2a4a");
+  ctx.fillStyle = g;
+  ctx.fillRect(FIELD_L, 0, FIELD_W, H);
+
+  ctx.strokeStyle = "rgba(255,255,255,0.12)";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(FIELD_L, H/2); ctx.lineTo(FIELD_R, H/2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(FIELD_CX, H/2, 70, 0, Math.PI * 2); ctx.stroke();
+
+  ctx.fillStyle = "rgba(255,90,60,0.14)";
+  ctx.fillRect(GOAL_LEFT, 0, GOAL_W, 70);
+  ctx.fillStyle = "rgba(60,160,255,0.14)";
+  ctx.fillRect(GOAL_LEFT, H - 70, GOAL_W, 70);
+
+  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  ctx.fillRect(GOAL_LEFT, 0, GOAL_W, WALL);
+  ctx.fillRect(GOAL_LEFT, H - WALL, GOAL_W, WALL);
+
+  ctx.strokeStyle = "#5a9bd8";
+  ctx.lineWidth = WALL;
+  ctx.lineCap = "round";
+
+  ctx.beginPath(); ctx.moveTo(FIELD_L + WALL/2, 0); ctx.lineTo(FIELD_L + WALL/2, H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(FIELD_R - WALL/2, 0); ctx.lineTo(FIELD_R - WALL/2, H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(FIELD_L + WALL/2, WALL/2); ctx.lineTo(GOAL_LEFT, WALL/2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(GOAL_RIGHT, WALL/2); ctx.lineTo(FIELD_R - WALL/2, WALL/2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(FIELD_L + WALL/2, H - WALL/2); ctx.lineTo(GOAL_LEFT, H - WALL/2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(GOAL_RIGHT, H - WALL/2); ctx.lineTo(FIELD_R - WALL/2, H - WALL/2); ctx.stroke();
+
+  ctx.fillStyle = "#f64";
+  ctx.fillRect(GOAL_LEFT - 6, 0, 8, WALL + 6);
+  ctx.fillRect(GOAL_RIGHT - 2, 0, 8, WALL + 6);
+  ctx.fillStyle = "#4af";
+  ctx.fillRect(GOAL_LEFT - 6, H - WALL - 6, 8, WALL + 6);
+  ctx.fillRect(GOAL_RIGHT - 2, H - WALL - 6, 8, WALL + 6);
+}
+
+function drawPaddle(p, color, glow) {
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 6, 0, Math.PI * 2); ctx.fillStyle = glow; ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x + 3, p.y + 3, p.r, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r - 4, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.45, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fill();
+}
+
+function drawPuck() {
+  ctx.beginPath(); ctx.arc(puck.x + 2, puck.y + 3, puck.r, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fill();
+  ctx.beginPath(); ctx.arc(puck.x, puck.y, puck.r, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+  ctx.beginPath(); ctx.arc(puck.x, puck.y, puck.r - 3, 0, Math.PI * 2); ctx.strokeStyle = "#bbb"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(puck.x, puck.y, 4, 0, Math.PI * 2); ctx.fillStyle = "#999"; ctx.fill();
+}
+
+function drawHoldIndicator() {
+  if (state === "play" && aiHoldTime > 0.4 && aiRetreat <= 0) {
+    const t = Math.min(1, aiHoldTime / AI_HOLD_LIMIT);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(ai.x, ai.y, ai.r + 14, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(255,220,60,0.25)"; ctx.lineWidth = 6; ctx.stroke();
+    ctx.beginPath(); ctx.arc(ai.x, ai.y, ai.r + 14, -Math.PI/2, -Math.PI/2 + Math.PI * 2 * t);
+    ctx.strokeStyle = "rgba(255,220,60,0.95)"; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.stroke();
+    ctx.restore();
+  }
+  if (aiRetreat > 0) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(ai.x, ai.y, ai.r + 14, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(160,160,160,0.5)"; ctx.lineWidth = 4;
+    ctx.setLineDash([6, 6]); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function draw() {
+  drawField();
+  drawPuck();
+  drawPaddle(user, "#4af", "rgba(80,180,255,0.18)");
+  drawPaddle(ai, "#f64", "rgba(255,100,60,0.18)");
+  drawHoldIndicator();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  if (state === "goal") {
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.fillRect(FIELD_L, H/2 - 50, FIELD_W, 100);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 52px sans-serif";
+    ctx.fillText("ГОЛ!", FIELD_CX, H/2);
+  }
+  if (state === "serve") {
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.font = "bold 26px sans-serif";
+    ctx.fillText("Приготовься...", FIELD_CX, H/2 - 90);
+  }
+  if (state === "over") {
+    ctx.fillStyle = "rgba(0,0,0,0.78)";
+    ctx.fillRect(FIELD_L, 0, FIELD_W, H);
+    const win = scoreUser > scoreAI;
+    ctx.fillStyle = win ? "#4af" : "#f64";
+    ctx.font = "bold 50px sans-serif";
+    ctx.fillText(win ? "ТЫ ПОБЕДИЛ! 🏆" : "Я ПОБЕДИЛ! 🏆", FIELD_CX, H/2 - 40);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 32px sans-serif";
+    ctx.fillText(`Итог:  ${scoreUser} : ${scoreAI}`, FIELD_CX, H/2 + 20);
+  }
+}
+
+let lastT = performance.now();
+function loop(t) {
+  const dt = Math.min(0.033, (t - lastT) / 1000);
+  lastT = t;
+
+  fanTime += dt;
+  if (cheerTimerLeft > 0) cheerTimerLeft -= dt;
+  if (cheerTimerRight > 0) cheerTimerRight -= dt;
+
+  if (state !== "over") {
+    const dtu = Math.max(dt, 0.001);
+    const ax = ai.x, ay = ai.y;
+    updateUser(dt);
+    updateAI(dt);
+    ai.vx = (ai.x - ax) / dtu;
+    ai.vy = (ai.y - ay) / dtu;
+
+    if (state === "play") {
+      updatePuck(dt);
+      if (state === "play") {
+        collidePaddle(user);
+        collidePaddle(ai);
+      }
+    } else if (state === "goal" || state === "serve") {
+      goalTimer -= dt;
+      if (goalTimer <= 0) serve();
+    }
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+const fsBtn = document.getElementById("fs");
+fsBtn.addEventListener("click", () => {
+  if (!document.fullscreenElement) document.getElementById("wrap").requestFullscreen().catch(() => {});
+  else document.exitFullscreen();
+});
+document.addEventListener("fullscreenchange", () => {
+  fsBtn.textContent = document.fullscreenElement ? "✕" : "⛶";
+  setTimeout(() => { resize(); positionRestartBtn(); }, 60);
+});
+
+function resize() {
+  const pad = 40;
+  const availW = window.innerWidth - pad * 2;
+  const availH = window.innerHeight - pad * 2;
+  const aspect = W / H;
+  let cw, ch;
+  if (availW / availH > aspect) { ch = availH; cw = ch * aspect; }
+  else { cw = availW; ch = cw / aspect; }
+  canvas.style.width = cw + "px";
+  canvas.style.height = ch + "px";
+}
+window.addEventListener("resize", () => { resize(); positionRestartBtn(); });
+window.addEventListener("orientationchange", () => setTimeout(() => { resize(); positionRestartBtn(); }, 100));
+resize();
+
+draw();
+requestAnimationFrame(loop);
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
