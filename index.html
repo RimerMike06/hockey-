@@ -4,11 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Настольный хоккей</title>
-<link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0a1425">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Хоккей">
 <style>
   * { box-sizing: border-box; }
   html, body {
@@ -62,7 +58,6 @@
   .restart-btn.next { background: linear-gradient(180deg, #2ecc71, #1e8f4e); }
   .restart-btn.menu { background: linear-gradient(180deg, #556, #334); font-size: 16px; padding: 12px 26px; }
 
-  /* Меню уровней */
   .overlay {
     position: fixed; inset: 0; z-index: 50;
     background: rgba(4,10,20,0.82);
@@ -111,6 +106,10 @@
     background: #17365c; border: 1px solid #2a5587; color: #cfe4ff;
     border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer;
   }
+  .version-mark {
+    text-align: center; color: #5a7a9a; font-size: 11px;
+    margin-top: 10px; letter-spacing: 0.5px;
+  }
 </style>
 </head>
 <body>
@@ -134,6 +133,7 @@
       <div style="text-align:center; color:#8aa8c5; font-size:13px; margin:4px 0 12px;">или выбери уровень</div>
       <div id="levelList"></div>
       <button id="btnCloseMenu" class="menu-close">Закрыть</button>
+      <div class="version-mark">сборка v2.1</div>
     </div>
   </div>
 </div>
@@ -153,66 +153,40 @@ const PADDLE_R = 30, PUCK_R = 16, MAX_PADDLE_SPEED = 900;
 const FAN_EMOJIS = ["😀","😁","😂","🤣","😊","😇","🙂","😉","😍","🤩","😎","🥳","😄","😃","🤗","😸"];
 const EMOJI_FONT = '24px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 
-// ─── Уровни ───
 const LEVELS = [
   {
     name: "Классика",
     desc: "Широкие ворота по центру. ИИ новичок.",
-    goalWidth: 200,
-    topOffset: 0,
-    bottomOffset: 0,
-    aiSpeed: 420,
-    aiHoldLimit: 2.0,
-    maxScore: 7,
-    puckSpeed: 160,
+    goalWidth: 200, topOffset: 0, bottomOffset: 0,
+    aiSpeed: 420, aiHoldLimit: 2.0, maxScore: 7, puckSpeed: 160,
     obstacles: []
   },
   {
     name: "Узкие ворота",
     desc: "Ворота уже, ИИ быстрее.",
-    goalWidth: 130,
-    topOffset: 0,
-    bottomOffset: 0,
-    aiSpeed: 480,
-    aiHoldLimit: 1.8,
-    maxScore: 7,
-    puckSpeed: 170,
+    goalWidth: 130, topOffset: 0, bottomOffset: 0,
+    aiSpeed: 480, aiHoldLimit: 1.8, maxScore: 7, puckSpeed: 170,
     obstacles: []
   },
   {
     name: "Смещённые ворота",
     desc: "Верхние ворота справа, нижние слева.",
-    goalWidth: 150,
-    topOffset: 120,
-    bottomOffset: -120,
-    aiSpeed: 500,
-    aiHoldLimit: 1.7,
-    maxScore: 7,
-    puckSpeed: 175,
+    goalWidth: 150, topOffset: 120, bottomOffset: -120,
+    aiSpeed: 500, aiHoldLimit: 1.7, maxScore: 7, puckSpeed: 175,
     obstacles: []
   },
   {
     name: "Угловые ворота",
     desc: "Атакуй левый верх, защищай правый низ.",
-    goalWidth: 140,
-    topOffset: -172,
-    bottomOffset: 172,
-    aiSpeed: 520,
-    aiHoldLimit: 1.6,
-    maxScore: 7,
-    puckSpeed: 180,
+    goalWidth: 140, topOffset: -172, bottomOffset: 172,
+    aiSpeed: 520, aiHoldLimit: 1.6, maxScore: 7, puckSpeed: 180,
     obstacles: []
   },
   {
     name: "Препятствия",
     desc: "Два столбика в центре, узкие ворота, быстрый ИИ.",
-    goalWidth: 120,
-    topOffset: 0,
-    bottomOffset: 0,
-    aiSpeed: 540,
-    aiHoldLimit: 1.5,
-    maxScore: 7,
-    puckSpeed: 185,
+    goalWidth: 120, topOffset: 0, bottomOffset: 0,
+    aiSpeed: 540, aiHoldLimit: 1.5, maxScore: 7, puckSpeed: 185,
     obstacles: [
       { x: FIELD_CX - 90, y: H / 2, r: 26 },
       { x: FIELD_CX + 90, y: H / 2, r: 26 }
@@ -220,7 +194,6 @@ const LEVELS = [
   }
 ];
 
-// ─── Состояние ───
 let currentLevel = 0;
 let topGoalLeft = 0, topGoalRight = 0, bottomGoalLeft = 0, bottomGoalRight = 0;
 let obstacles = [];
@@ -231,7 +204,7 @@ let ai   = { x: FIELD_CX, y: 150,     vx: 0, vy: 0, r: PADDLE_R };
 let puck = { x: FIELD_CX, y: H/2,     vx: 0, vy: 0, r: PUCK_R };
 
 let scoreUser = 0, scoreAI = 0;
-let state = "menu"; // menu | serve | play | goal | over
+let state = "menu";
 let goalTimer = 1.0;
 let conceder = Math.random() < 0.5 ? "user" : "ai";
 
@@ -381,7 +354,6 @@ function endGame() {
   showButtons(win);
 }
 
-// ─── Меню уровней ───
 function renderLevelMenu() {
   const unlocked = parseInt(localStorage.getItem("hockey_unlocked") || "1", 10);
   levelList.innerHTML = "";
@@ -422,7 +394,6 @@ btnCloseMenu.onclick = () => {
   }
 };
 
-// Кнопка «Новая игра» — сброс прогресса и запуск с 1-го уровня
 btnNewGame.onclick = () => {
   const unlocked = parseInt(localStorage.getItem("hockey_unlocked") || "1", 10);
   if (unlocked > 1) {
@@ -432,7 +403,6 @@ btnNewGame.onclick = () => {
   startLevel(0);
 };
 
-// ─── Управление ───
 function onPointer(cx, cy) {
   if (state === "menu") return;
   if (lastPx !== null) {
@@ -535,7 +505,6 @@ function updateAI(dt) {
 
 function resolveObstacles() {
   for (const o of obstacles) {
-    // шайба
     let dx = puck.x - o.x, dy = puck.y - o.y;
     let dist = Math.hypot(dx, dy);
     let min = puck.r + o.r;
@@ -550,7 +519,6 @@ function resolveObstacles() {
         puck.vy -= 2 * dot * ny;
       }
     }
-    // user
     dx = user.x - o.x; dy = user.y - o.y; dist = Math.hypot(dx, dy); min = user.r + o.r;
     if (dist < min && dist > 0) {
       const nx = dx / dist, ny = dy / dist;
@@ -558,7 +526,6 @@ function resolveObstacles() {
       user.x += nx * overlap;
       user.y += ny * overlap;
     }
-    // ai
     dx = ai.x - o.x; dy = ai.y - o.y; dist = Math.hypot(dx, dy); min = ai.r + o.r;
     if (dist < min && dist > 0) {
       const nx = dx / dist, ny = dy / dist;
@@ -567,7 +534,6 @@ function resolveObstacles() {
       ai.y += ny * overlap;
     }
   }
-  // повторный clamp ракеток
   user.x = Math.max(PLAY_L + user.r, Math.min(PLAY_R - user.r, user.x));
   user.y = Math.max(H / 2 + user.r, Math.min(H - WALL - user.r, user.y));
   ai.x = Math.max(PLAY_L + ai.r, Math.min(PLAY_R - ai.r, ai.x));
@@ -639,7 +605,6 @@ function serve() {
   state = "play";
 }
 
-// ─── Отрисовка ───
 function drawFans(side) {
   const isLeft = side === "left";
   const standX = isLeft ? 0 : FIELD_R;
@@ -741,7 +706,6 @@ function drawField() {
   ctx.fillRect(bottomGoalLeft - 6, H - WALL - 6, 8, WALL + 6);
   ctx.fillRect(bottomGoalRight - 2, H - WALL - 6, 8, WALL + 6);
 
-  // Препятствия
   for (const o of obstacles) {
     ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
     const grad = ctx.createRadialGradient(o.x - 6, o.y - 6, 2, o.x, o.y, o.r);
@@ -824,7 +788,6 @@ function draw() {
   }
 }
 
-// ─── Цикл ───
 let lastT = performance.now();
 function loop(t) {
   const dt = Math.min(0.033, (t - lastT) / 1000);
@@ -858,7 +821,6 @@ function loop(t) {
   requestAnimationFrame(loop);
 }
 
-// ─── Полноэкранный режим и масштаб ───
 const fsBtn = document.getElementById("fs");
 fsBtn.addEventListener("click", () => {
   if (!document.fullscreenElement) document.getElementById("wrap").requestFullscreen().catch(() => {});
@@ -884,7 +846,6 @@ window.addEventListener("resize", () => { resize(); positionButtons(); });
 window.addEventListener("orientationchange", () => setTimeout(() => { resize(); positionButtons(); }, 100));
 resize();
 
-// ─── Старт ───
 applyLevel(0);
 resetPositions();
 state = "menu";
@@ -892,12 +853,6 @@ renderLevelMenu();
 openLevelMenu(true);
 draw();
 requestAnimationFrame(loop);
-
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
-  });
-}
 </script>
 </body>
 </html>
