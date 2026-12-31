@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Настольный хоккей</title>
+<title>Настольный хоккей 5×5</title>
 <meta name="theme-color" content="#0a1425">
 <style>
   * { box-sizing: border-box; }
@@ -39,7 +39,6 @@
     padding: 8px 12px; font-size: 18px; cursor: pointer;
     z-index: 10; backdrop-filter: blur(4px); line-height: 1;
   }
-  #fs:hover { background: rgba(0,0,0,0.85); }
   #hint {
     position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
     color: #6a8ba5; font-size: 12px; text-align: center;
@@ -72,9 +71,7 @@
     border-radius: 20px; padding: 18px 16px;
     box-shadow: 0 12px 50px rgba(0,0,0,0.7);
   }
-  .menu-box h2 {
-    text-align: center; color: #7cc4ff; margin: 0 0 14px; font-size: 20px;
-  }
+  .menu-box h2 { text-align: center; color: #7cc4ff; margin: 0 0 14px; font-size: 20px; }
   .level-card {
     background: #081729; border: 1px solid #254b75; border-radius: 12px;
     padding: 12px; margin-bottom: 10px;
@@ -124,16 +121,16 @@
   <button id="restart" class="restart-btn">Играть снова</button>
   <button id="nextLevel" class="restart-btn next">Следующий уровень</button>
   <button id="menuBtn" class="restart-btn menu">Выбор уровня</button>
-  <div id="hint">Двигай пальцем — ракетка сдвигается на столько же.</div>
+  <div id="hint">Веди пальцем — управляй ближайшим игроком. Тап — бросок по воротам.</div>
 
   <div id="levelMenu" class="overlay hidden">
     <div class="menu-box">
-      <h2>Настольный хоккей</h2>
+      <h2>Хоккей 5×5</h2>
       <button id="btnNewGame" class="new-game-btn">🆕 Новая игра</button>
       <div style="text-align:center; color:#8aa8c5; font-size:13px; margin:4px 0 12px;">или выбери уровень</div>
       <div id="levelList"></div>
       <button id="btnCloseMenu" class="menu-close">Закрыть</button>
-      <div class="version-mark">сборка v2.1</div>
+      <div class="version-mark">сборка v3.0 · 5×5</div>
     </div>
   </div>
 </div>
@@ -149,71 +146,90 @@ const FIELD_W = FIELD_R - FIELD_L;
 const FIELD_CX = FIELD_L + FIELD_W / 2;
 const PLAY_L = FIELD_L + WALL, PLAY_R = FIELD_R - WALL;
 
-const PADDLE_R = 30, PUCK_R = 16, MAX_PADDLE_SPEED = 900;
+const SKATER_R = 14;
+const GOALIE_R = 22;
+const PUCK_R = 8;
+
+const USER_ACTIVE_SPEED = 700;
+const USER_FOLLOW_SPEED = 350;
+const GOALIE_SPEED = 550;
+
 const FAN_EMOJIS = ["😀","😁","😂","🤣","😊","😇","🙂","😉","😍","🤩","😎","🥳","😄","😃","🤗","😸"];
 const EMOJI_FONT = '24px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 
 const LEVELS = [
   {
     name: "Классика",
-    desc: "Широкие ворота по центру. ИИ новичок.",
-    goalWidth: 200, topOffset: 0, bottomOffset: 0,
-    aiSpeed: 420, aiHoldLimit: 2.0, maxScore: 7, puckSpeed: 160,
-    obstacles: []
+    desc: "Широкие ворота, медленный ИИ.",
+    goalWidth: 160, topOffset: 0, bottomOffset: 0,
+    aiSpeed: 280, aiShotSpread: 130, aiShotSpeed: 420,
+    maxScore: 5
   },
   {
     name: "Узкие ворота",
     desc: "Ворота уже, ИИ быстрее.",
-    goalWidth: 130, topOffset: 0, bottomOffset: 0,
-    aiSpeed: 480, aiHoldLimit: 1.8, maxScore: 7, puckSpeed: 170,
-    obstacles: []
+    goalWidth: 120, topOffset: 0, bottomOffset: 0,
+    aiSpeed: 330, aiShotSpread: 110, aiShotSpeed: 460,
+    maxScore: 5
   },
   {
     name: "Смещённые ворота",
     desc: "Верхние ворота справа, нижние слева.",
-    goalWidth: 150, topOffset: 120, bottomOffset: -120,
-    aiSpeed: 500, aiHoldLimit: 1.7, maxScore: 7, puckSpeed: 175,
-    obstacles: []
+    goalWidth: 130, topOffset: 100, bottomOffset: -100,
+    aiSpeed: 370, aiShotSpread: 90, aiShotSpeed: 500,
+    maxScore: 5
   },
   {
     name: "Угловые ворота",
     desc: "Атакуй левый верх, защищай правый низ.",
-    goalWidth: 140, topOffset: -172, bottomOffset: 172,
-    aiSpeed: 520, aiHoldLimit: 1.6, maxScore: 7, puckSpeed: 180,
-    obstacles: []
+    goalWidth: 130, topOffset: -150, bottomOffset: 150,
+    aiSpeed: 410, aiShotSpread: 70, aiShotSpeed: 540,
+    maxScore: 5
   },
   {
-    name: "Препятствия",
-    desc: "Два столбика в центре, узкие ворота, быстрый ИИ.",
-    goalWidth: 120, topOffset: 0, bottomOffset: 0,
-    aiSpeed: 540, aiHoldLimit: 1.5, maxScore: 7, puckSpeed: 185,
-    obstacles: [
-      { x: FIELD_CX - 90, y: H / 2, r: 26 },
-      { x: FIELD_CX + 90, y: H / 2, r: 26 }
-    ]
+    name: "Легенда",
+    desc: "Узкие ворота, очень быстрый и точный ИИ.",
+    goalWidth: 110, topOffset: 0, bottomOffset: 0,
+    aiSpeed: 460, aiShotSpread: 50, aiShotSpeed: 600,
+    maxScore: 5
   }
 ];
 
-let currentLevel = 0;
-let topGoalLeft = 0, topGoalRight = 0, bottomGoalLeft = 0, bottomGoalRight = 0;
-let obstacles = [];
-let aiSpeed = 450, aiHoldLimit = 2.0, maxScore = 7, puckSpeed = 160;
+class Player {
+  constructor(role, x, y, team, num) {
+    this.role = role;
+    this.x = x; this.y = y;
+    this.homeX = x; this.homeY = y;
+    this.vx = 0; this.vy = 0;
+    this.team = team;
+    this.num = num;
+    this.r = role === "goalie" ? GOALIE_R : SKATER_R;
+    this.color = team === "user" ? "#4af" : "#f64";
+    this.glow = team === "user" ? "rgba(80,180,255,0.35)" : "rgba(255,100,60,0.35)";
+  }
+}
 
-let user = { x: FIELD_CX, y: H - 150, vx: 0, vy: 0, r: PADDLE_R };
-let ai   = { x: FIELD_CX, y: 150,     vx: 0, vy: 0, r: PADDLE_R };
-let puck = { x: FIELD_CX, y: H/2,     vx: 0, vy: 0, r: PUCK_R };
+let currentLevel = 0;
+let level = LEVELS[0];
+let topGoalLeft = 0, topGoalRight = 0, bottomGoalLeft = 0, bottomGoalRight = 0;
+let aiSpeed = 300, aiShotSpread = 100, aiShotSpeed = 450, maxScore = 5;
+
+let userTeam = [];
+let aiTeam = [];
+let activePlayerIdx = -1;
+let aiChaser = null;
+let aiShotCooldown = 0;
+
+let puck = { x: FIELD_CX, y: H / 2, vx: 0, vy: 0, r: PUCK_R };
 
 let scoreUser = 0, scoreAI = 0;
 let state = "menu";
 let goalTimer = 1.0;
 let conceder = Math.random() < 0.5 ? "user" : "ai";
 
-let aiHoldTime = 0, aiRetreat = 0;
-const AI_RETREAT_TIME = 1.4;
-const AI_KICK_MIN = 300, AI_KICK_MAX = 480;
-
 let lastPx = null, lastPy = null;
 let pendingDx = 0, pendingDy = 0;
+let touchStartPos = null, touchStartTime = 0, touchMoved = false;
 
 let fans = null, fanTime = 0;
 let cheerTimerLeft = 0, cheerTimerRight = 0;
@@ -263,33 +279,66 @@ function triggerCheer(side, dur) {
   else cheerTimerRight = Math.max(cheerTimerRight, dur);
 }
 
+function createTeam(team, lvl) {
+  const cx = FIELD_CX;
+  const topGoalCenter = cx + lvl.topOffset;
+  const botGoalCenter = cx + lvl.bottomOffset;
+
+  const config = team === "user"
+    ? [
+        { role: "goalie", x: botGoalCenter, y: H - 40,  num: 1 },
+        { role: "def",    x: cx - 110,      y: H - 220, num: 2 },
+        { role: "def",    x: cx + 110,      y: H - 220, num: 3 },
+        { role: "fwd",    x: cx - 150,      y: H - 430, num: 10 },
+        { role: "fwd",    x: cx,            y: H - 380, num: 9 },
+        { role: "fwd",    x: cx + 150,      y: H - 430, num: 8 }
+      ]
+    : [
+        { role: "goalie", x: topGoalCenter, y: 40,  num: 1 },
+        { role: "def",    x: cx - 110,      y: 220, num: 2 },
+        { role: "def",    x: cx + 110,      y: 220, num: 3 },
+        { role: "fwd",    x: cx - 150,      y: 430, num: 10 },
+        { role: "fwd",    x: cx,            y: 380, num: 9 },
+        { role: "fwd",    x: cx + 150,      y: 430, num: 8 }
+      ];
+  return config.map(p => new Player(p.role, p.x, p.y, team, p.num));
+}
+
 function applyLevel(idx) {
   currentLevel = idx;
-  const L = LEVELS[idx];
-  const gw = L.goalWidth;
-  topGoalLeft = FIELD_CX + L.topOffset - gw / 2;
+  level = LEVELS[idx];
+  const gw = level.goalWidth;
+  topGoalLeft = FIELD_CX + level.topOffset - gw / 2;
   topGoalRight = topGoalLeft + gw;
-  bottomGoalLeft = FIELD_CX + L.bottomOffset - gw / 2;
+  bottomGoalLeft = FIELD_CX + level.bottomOffset - gw / 2;
   bottomGoalRight = bottomGoalLeft + gw;
 
-  obstacles = L.obstacles.map(o => ({ ...o }));
-  aiSpeed = L.aiSpeed;
-  aiHoldLimit = L.aiHoldLimit;
-  maxScore = L.maxScore;
-  puckSpeed = L.puckSpeed;
+  aiSpeed = level.aiSpeed;
+  aiShotSpread = level.aiShotSpread;
+  aiShotSpeed = level.aiShotSpeed;
+  maxScore = level.maxScore;
+
+  userTeam = createTeam("user", level);
+  aiTeam = createTeam("ai", level);
+  activePlayerIdx = -1;
+  aiChaser = null;
+  aiShotCooldown = 0;
 }
 
 function resetPositions() {
   scoreUser = 0; scoreAI = 0;
   document.getElementById("s1").textContent = 0;
   document.getElementById("s2").textContent = 0;
-  user.x = FIELD_CX; user.y = H - 150; user.vx = 0; user.vy = 0;
-  ai.x = FIELD_CX; ai.y = 150; ai.vx = 0; ai.vy = 0;
+
   puck.x = FIELD_CX; puck.y = H / 2; puck.vx = 0; puck.vy = 0;
   conceder = Math.random() < 0.5 ? "user" : "ai";
-  aiHoldTime = 0; aiRetreat = 0;
+
   pendingDx = 0; pendingDy = 0; lastPx = null; lastPy = null;
   cheerTimerLeft = 0; cheerTimerRight = 0;
+  aiShotCooldown = 0;
+
+  for (const p of userTeam) { p.x = p.homeX; p.y = p.homeY; p.vx = 0; p.vy = 0; }
+  for (const p of aiTeam) { p.x = p.homeX; p.y = p.homeY; p.vx = 0; p.vy = 0; }
 }
 
 function hideButtons() {
@@ -314,11 +363,8 @@ function positionButtons() {
 function showButtons(win) {
   restartBtn.classList.add("show");
   menuBtn.classList.add("show");
-  if (win && currentLevel + 1 < LEVELS.length) {
-    nextBtn.classList.add("show");
-  } else {
-    nextBtn.classList.remove("show");
-  }
+  if (win && currentLevel + 1 < LEVELS.length) nextBtn.classList.add("show");
+  else nextBtn.classList.remove("show");
   positionButtons();
 }
 
@@ -382,9 +428,7 @@ function openLevelMenu(lockClose) {
   hideButtons();
 }
 
-function closeLevelMenu() {
-  levelMenu.classList.add("hidden");
-}
+function closeLevelMenu() { levelMenu.classList.add("hidden"); }
 
 btnCloseMenu.onclick = () => {
   closeLevelMenu();
@@ -403,6 +447,7 @@ btnNewGame.onclick = () => {
   startLevel(0);
 };
 
+// ─── Ввод ───
 function onPointer(cx, cy) {
   if (state === "menu") return;
   if (lastPx !== null) {
@@ -413,17 +458,34 @@ function onPointer(cx, cy) {
   }
   lastPx = cx; lastPy = cy;
 }
+
 window.addEventListener("mousemove", e => onPointer(e.clientX, e.clientY));
-window.addEventListener("touchmove", e => {
-  if (e.target && e.target.closest && e.target.closest(".overlay")) return;
-  e.preventDefault();
-  onPointer(e.touches[0].clientX, e.touches[0].clientY);
-}, { passive: false });
 window.addEventListener("touchstart", e => {
   if (e.target && e.target.closest && e.target.closest(".overlay")) return;
-  lastPx = e.touches[0].clientX; lastPy = e.touches[0].clientY;
+  const t = e.touches[0];
+  touchStartPos = { x: t.clientX, y: t.clientY };
+  touchStartTime = Date.now();
+  touchMoved = false;
+  lastPx = t.clientX; lastPy = t.clientY;
   pendingDx = 0; pendingDy = 0;
 }, { passive: true });
+window.addEventListener("touchmove", e => {
+  if (e.target && e.target.closest && e.target.closest(".overlay")) return;
+  const t = e.touches[0];
+  if (touchStartPos) {
+    const d = Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y);
+    if (d > 12) touchMoved = true;
+  }
+  e.preventDefault();
+  onPointer(t.clientX, t.clientY);
+}, { passive: false });
+window.addEventListener("touchend", e => {
+  if (touchStartPos && !touchMoved && Date.now() - touchStartTime < 200) {
+    userShoot();
+  }
+  touchStartPos = null;
+  touchMoved = false;
+});
 window.addEventListener("mouseenter", e => {
   lastPx = e.clientX; lastPy = e.clientY;
   pendingDx = 0; pendingDy = 0;
@@ -431,6 +493,7 @@ window.addEventListener("mouseenter", e => {
 document.addEventListener("keydown", e => {
   if (e.key === " " && state === "over") { resetGame(); e.preventDefault(); }
 });
+
 restartBtn.addEventListener("click", () => { if (state === "over") resetGame(); });
 nextBtn.addEventListener("click", () => {
   if (state === "over" && currentLevel + 1 < LEVELS.length) startLevel(currentLevel + 1);
@@ -439,9 +502,87 @@ menuBtn.addEventListener("click", () => {
   if (state === "over") openLevelMenu(false);
 });
 
-function updateUser(dt) {
+// ─── Игровая логика ───
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+function clampPlayerToField(p) {
+  if (p.role === "goalie") {
+    p.x = clamp(p.x, PLAY_L + p.r, PLAY_R - p.r);
+    // goalies stay near their goal line
+    if (p.team === "user") p.y = H - 40;
+    else p.y = 40;
+  } else {
+    p.x = clamp(p.x, PLAY_L + p.r, PLAY_R - p.r);
+    p.y = clamp(p.y, WALL + p.r, H - WALL - p.r);
+  }
+}
+
+function updateActivePlayer() {
+  if (!userTeam.length) return;
+  if (activePlayerIdx < 0 || activePlayerIdx >= userTeam.length || userTeam[activePlayerIdx].role === "goalie") {
+    let bestIdx = 0, bestDist = Infinity;
+    for (let i = 0; i < userTeam.length; i++) {
+      if (userTeam[i].role === "goalie") continue;
+      const d = Math.hypot(userTeam[i].x - puck.x, userTeam[i].y - puck.y);
+      if (d < bestDist) { bestDist = d; bestIdx = i; }
+    }
+    activePlayerIdx = bestIdx;
+    pendingDx = 0; pendingDy = 0;
+    return;
+  }
+  let bestIdx = activePlayerIdx;
+  let bestDist = Math.hypot(userTeam[activePlayerIdx].x - puck.x, userTeam[activePlayerIdx].y - puck.y);
+  for (let i = 0; i < userTeam.length; i++) {
+    if (userTeam[i].role === "goalie") continue;
+    const d = Math.hypot(userTeam[i].x - puck.x, userTeam[i].y - puck.y);
+    if (d < bestDist - 20) { bestDist = d; bestIdx = i; }
+  }
+  if (bestIdx !== activePlayerIdx) {
+    activePlayerIdx = bestIdx;
+    pendingDx = 0; pendingDy = 0;
+  }
+}
+
+function updateAIChaser() {
+  let best = null, bestDist = Infinity;
+  for (const p of aiTeam) {
+    if (p.role === "goalie") continue;
+    const d = Math.hypot(p.x - puck.x, p.y - puck.y);
+    if (d < bestDist) { bestDist = d; best = p; }
+  }
+  aiChaser = best;
+}
+
+function formationTarget(p) {
+  const puckShiftY = puck.y - H / 2;
+  const puckShiftX = puck.x - FIELD_CX;
+  const factorY = p.role === "fwd" ? 0.4 : 0.15;
+  const factorX = p.role === "fwd" ? 0.15 : 0.1;
+  return {
+    x: p.homeX + puckShiftX * factorX,
+    y: p.homeY + puckShiftY * factorY
+  };
+}
+
+function moveToFormation(p, dt, team) {
+  const t = formationTarget(p);
+  const speed = team === "user" ? USER_FOLLOW_SPEED : aiSpeed;
+  const dx = t.x - p.x, dy = t.y - p.y;
+  const dist = Math.hypot(dx, dy);
   const dtu = Math.max(dt, 0.001);
-  const maxStep = MAX_PADDLE_SPEED * dtu;
+  const oldX = p.x, oldY = p.y;
+  if (dist > 1) {
+    const step = Math.min(speed * dtu, dist);
+    p.x += (dx / dist) * step;
+    p.y += (dy / dist) * step;
+  }
+  p.vx = (p.x - oldX) / dtu;
+  p.vy = (p.y - oldY) / dtu;
+}
+
+function moveActiveByDelta(p, dt) {
+  const dtu = Math.max(dt, 0.001);
+  const maxStep = USER_ACTIVE_SPEED * dtu;
   const pdist = Math.hypot(pendingDx, pendingDy);
   let stepX = pendingDx, stepY = pendingDy;
   if (pdist > maxStep && pdist > 0) {
@@ -449,99 +590,162 @@ function updateUser(dt) {
     stepX *= sc; stepY *= sc;
   }
   pendingDx -= stepX; pendingDy -= stepY;
-  const oldX = user.x, oldY = user.y;
-  user.x += stepX; user.y += stepY;
-  user.x = Math.max(PLAY_L + user.r, Math.min(PLAY_R - user.r, user.x));
-  user.y = Math.max(H / 2 + user.r, Math.min(H - WALL - user.r, user.y));
-  user.vx = (user.x - oldX) / dtu;
-  user.vy = (user.y - oldY) / dtu;
+  const oldX = p.x, oldY = p.y;
+  p.x += stepX; p.y += stepY;
+  p.vx = (p.x - oldX) / dtu;
+  p.vy = (p.y - oldY) / dtu;
 }
 
-function updateAI(dt) {
-  const nearPuck = Math.hypot(puck.x - ai.x, puck.y - ai.y) < ai.r + puck.r + 10;
-  if (nearPuck && state === "play" && aiRetreat <= 0) aiHoldTime += dt;
-  else if (!nearPuck) aiHoldTime = 0;
-
-  if (aiHoldTime > aiHoldLimit && aiRetreat <= 0) {
-    aiRetreat = AI_RETREAT_TIME;
-    aiHoldTime = 0;
-    const baseAngle = Math.atan2(puck.y - ai.y, puck.x - ai.x);
-    const spread = (Math.random() - 0.5) * Math.PI * 1.2;
-    const angle = baseAngle + spread;
-    const speed = AI_KICK_MIN + Math.random() * (AI_KICK_MAX - AI_KICK_MIN);
-    puck.vx = Math.cos(angle) * speed;
-    puck.vy = Math.sin(angle) * speed;
-    puck.x = ai.x + Math.cos(baseAngle) * (ai.r + puck.r + 2);
-    puck.y = ai.y + Math.sin(baseAngle) * (ai.r + puck.r + 2);
-    puck.x = Math.max(PLAY_L + puck.r, Math.min(PLAY_R - puck.r, puck.x));
-    puck.y = Math.max(WALL + puck.r, Math.min(H - WALL - puck.r, puck.y));
-  }
-
-  let tx, ty;
-  if (aiRetreat > 0) {
-    aiRetreat -= dt;
-    let rtx = FIELD_CX, rty = 130;
-    if (Math.hypot(puck.x - rtx, puck.y - rty) < 140) {
-      rtx = puck.x > FIELD_CX ? FIELD_L + 20 : FIELD_R - 20;
-      rty = 90;
-    }
-    tx = rtx; ty = rty;
-  } else {
-    const homeX = FIELD_CX, homeY = 130;
-    if (state === "play" && puck.y < H * 0.55) { tx = puck.x; ty = puck.y - 20; }
-    else { tx = homeX; ty = homeY; }
-  }
-
-  const dx = tx - ai.x, dy = ty - ai.y;
+function chasePuck(p, dt) {
+  const speed = aiSpeed * 1.35;
+  const dx = puck.x - p.x, dy = puck.y - p.y;
   const dist = Math.hypot(dx, dy);
+  const dtu = Math.max(dt, 0.001);
+  const oldX = p.x, oldY = p.y;
   if (dist > 1) {
-    const sp = Math.min(aiSpeed, dist * 12);
-    ai.x += (dx / dist) * sp * dt;
-    ai.y += (dy / dist) * sp * dt;
+    const step = Math.min(speed * dtu, dist);
+    p.x += (dx / dist) * step;
+    p.y += (dy / dist) * step;
   }
-  ai.x = Math.max(PLAY_L + ai.r, Math.min(PLAY_R - ai.r, ai.x));
-  ai.y = Math.max(WALL + ai.r, Math.min(H / 2 - ai.r, ai.y));
+  p.vx = (p.x - oldX) / dtu;
+  p.vy = (p.y - oldY) / dtu;
 }
 
-function resolveObstacles() {
-  for (const o of obstacles) {
-    let dx = puck.x - o.x, dy = puck.y - o.y;
-    let dist = Math.hypot(dx, dy);
-    let min = puck.r + o.r;
-    if (dist < min && dist > 0) {
-      const nx = dx / dist, ny = dy / dist;
-      const overlap = min - dist;
-      puck.x += nx * overlap;
-      puck.y += ny * overlap;
-      const dot = puck.vx * nx + puck.vy * ny;
-      if (dot < 0) {
-        puck.vx -= 2 * dot * nx;
-        puck.vy -= 2 * dot * ny;
-      }
-    }
-    dx = user.x - o.x; dy = user.y - o.y; dist = Math.hypot(dx, dy); min = user.r + o.r;
-    if (dist < min && dist > 0) {
-      const nx = dx / dist, ny = dy / dist;
-      const overlap = min - dist;
-      user.x += nx * overlap;
-      user.y += ny * overlap;
-    }
-    dx = ai.x - o.x; dy = ai.y - o.y; dist = Math.hypot(dx, dy); min = ai.r + o.r;
-    if (dist < min && dist > 0) {
-      const nx = dx / dist, ny = dy / dist;
-      const overlap = min - dist;
-      ai.x += nx * overlap;
-      ai.y += ny * overlap;
+function updateGoalie(p, dt) {
+  const goalLeft = p.team === "user" ? bottomGoalLeft : topGoalLeft;
+  const goalRight = p.team === "user" ? bottomGoalRight : topGoalRight;
+  const goalMin = goalLeft + 4;
+  const goalMax = goalRight - 4;
+
+  let targetX = puck.x;
+  // project puck to goal line
+  if (p.team === "user" && puck.vy > 60 && puck.y < p.y) {
+    const t = (p.y - puck.y) / puck.vy;
+    if (t > 0 && t < 1.5) targetX = puck.x + puck.vx * t;
+  } else if (p.team === "ai" && puck.vy < -60 && puck.y > p.y) {
+    const t = (p.y - puck.y) / puck.vy;
+    if (t > 0 && t < 1.5) targetX = puck.x + puck.vx * t;
+  }
+  targetX = clamp(targetX, goalMin, goalMax);
+
+  const dtu = Math.max(dt, 0.001);
+  const oldX = p.x, oldY = p.y;
+  const dx = targetX - p.x;
+  if (Math.abs(dx) > 1) {
+    const step = Math.min(GOALIE_SPEED * dtu, Math.abs(dx));
+    p.x += Math.sign(dx) * step;
+  }
+  p.vx = (p.x - oldX) / dtu;
+  p.vy = (p.y - oldY) / dtu;
+}
+
+function updateUserTeam(dt) {
+  for (let i = 0; i < userTeam.length; i++) {
+    const p = userTeam[i];
+    if (p.role === "goalie") { updateGoalie(p, dt); continue; }
+    if (i === activePlayerIdx) moveActiveByDelta(p, dt);
+    else moveToFormation(p, dt, "user");
+  }
+}
+
+function updateAITeam(dt) {
+  for (const p of aiTeam) {
+    if (p.role === "goalie") { updateGoalie(p, dt); continue; }
+    if (p === aiChaser) chasePuck(p, dt);
+    else moveToFormation(p, dt, "ai");
+  }
+}
+
+function resolvePuckPlayer(p) {
+  const dx = puck.x - p.x, dy = puck.y - p.y;
+  const dist = Math.hypot(dx, dy);
+  const minDist = puck.r + p.r;
+  if (dist >= minDist || dist === 0) return;
+
+  const nx = dx / dist, ny = dy / dist;
+  const overlap = minDist - dist + 0.1;
+  // Move puck out, but if it's a player we can push them too — keep puck priority
+  puck.x += nx * overlap;
+  puck.y += ny * overlap;
+
+  const dot = puck.vx * nx + puck.vy * ny;
+  if (dot < 0) { puck.vx -= 2 * dot * nx; puck.vy -= 2 * dot * ny; }
+  const pDot = p.vx * nx + p.vy * ny;
+  if (pDot > 0) { puck.vx += pDot * nx * 0.85; puck.vy += pDot * ny * 0.85; }
+
+  const sp = Math.hypot(puck.vx, puck.vy);
+  if (sp > 1000) { puck.vx = puck.vx / sp * 1000; puck.vy = puck.vy / sp * 1000; }
+}
+
+function isActivePlayer(p) {
+  if (p.team === "user") return p === userTeam[activePlayerIdx];
+  return p === aiChaser;
+}
+
+function resolvePlayerPlayer(a, b) {
+  if (a === b) return;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const dist = Math.hypot(dx, dy);
+  const minDist = a.r + b.r;
+  if (dist >= minDist || dist === 0) return;
+
+  const nx = dx / dist, ny = dy / dist;
+  const overlap = minDist - dist + 0.5;
+
+  const wA = isActivePlayer(a) ? 0.15 : 1;
+  const wB = isActivePlayer(b) ? 0.15 : 1;
+  const total = wA + wB;
+
+  a.x -= nx * overlap * (wA / total);
+  a.y -= ny * overlap * (wA / total);
+  b.x += nx * overlap * (wB / total);
+  b.y += ny * overlap * (wB / total);
+}
+
+function resolveAllCollisions() {
+  for (const p of userTeam) resolvePuckPlayer(p);
+  for (const p of aiTeam) resolvePuckPlayer(p);
+
+  const all = [...userTeam, ...aiTeam];
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      resolvePlayerPlayer(all[i], all[j]);
     }
   }
-  user.x = Math.max(PLAY_L + user.r, Math.min(PLAY_R - user.r, user.x));
-  user.y = Math.max(H / 2 + user.r, Math.min(H - WALL - user.r, user.y));
-  ai.x = Math.max(PLAY_L + ai.r, Math.min(PLAY_R - ai.r, ai.x));
-  ai.y = Math.max(WALL + ai.r, Math.min(H / 2 - ai.r, ai.y));
+}
+
+function clampAllPlayers() {
+  for (const p of userTeam) clampPlayerToField(p);
+  for (const p of aiTeam) clampPlayerToField(p);
+}
+
+function scoreGoal(scorer) {
+  if (scorer === "user") {
+    scoreUser++;
+    document.getElementById("s1").textContent = scoreUser;
+    conceder = "ai";
+    triggerCheer("right", CHEER_BASE);
+  } else {
+    scoreAI++;
+    document.getElementById("s2").textContent = scoreAI;
+    conceder = "user";
+    triggerCheer("left", CHEER_BASE);
+  }
+
+  if (scoreUser >= maxScore || scoreAI >= maxScore) {
+    endGame();
+    return;
+  }
+
+  state = "goal";
+  goalTimer = 1.2;
+  puck.x = FIELD_CX; puck.y = H / 2;
+  puck.vx = 0; puck.vy = 0;
 }
 
 function updatePuck(dt) {
-  puck.x += puck.vx * dt; puck.y += puck.vy * dt;
+  puck.x += puck.vx * dt;
+  puck.y += puck.vy * dt;
   const decay = Math.pow(0.995, 60 * dt);
   puck.vx *= decay; puck.vy *= decay;
 
@@ -550,61 +754,83 @@ function updatePuck(dt) {
 
   if (puck.y - puck.r < WALL) {
     if (puck.x > topGoalLeft && puck.x < topGoalRight) {
-      scoreUser++;
-      document.getElementById("s1").textContent = scoreUser;
-      conceder = "ai";
-      aiHoldTime = 0; aiRetreat = 0;
-      triggerCheer("right", CHEER_BASE);
-      if (scoreUser >= maxScore) { endGame(); return; }
-      state = "goal"; goalTimer = 1.2;
-      puck.x = FIELD_CX; puck.y = H / 2; puck.vx = 0; puck.vy = 0;
+      scoreGoal("user");
       return;
     } else { puck.y = WALL + puck.r; puck.vy = -puck.vy * 0.92; }
   }
 
   if (puck.y + puck.r > H - WALL) {
     if (puck.x > bottomGoalLeft && puck.x < bottomGoalRight) {
-      scoreAI++;
-      document.getElementById("s2").textContent = scoreAI;
-      conceder = "user";
-      aiHoldTime = 0; aiRetreat = 0;
-      triggerCheer("left", CHEER_BASE);
-      if (scoreAI >= maxScore) { endGame(); return; }
-      state = "goal"; goalTimer = 1.2;
-      puck.x = FIELD_CX; puck.y = H / 2; puck.vx = 0; puck.vy = 0;
+      scoreGoal("ai");
       return;
     } else { puck.y = H - WALL - puck.r; puck.vy = -puck.vy * 0.92; }
   }
 
   const sp = Math.hypot(puck.vx, puck.vy);
-  if (sp > 950) { puck.vx = puck.vx / sp * 950; puck.vy = puck.vy / sp * 950; }
-}
-
-function collidePaddle(paddle) {
-  const dx = puck.x - paddle.x, dy = puck.y - paddle.y;
-  const dist = Math.hypot(dx, dy);
-  const minDist = puck.r + paddle.r;
-  if (dist >= minDist || dist === 0) return;
-  const nx = dx / dist, ny = dy / dist;
-  const overlap = minDist - dist + 0.1;
-  puck.x += nx * overlap; puck.y += ny * overlap;
-  const dot = puck.vx * nx + puck.vy * ny;
-  if (dot < 0) { puck.vx -= 2 * dot * nx; puck.vy -= 2 * dot * ny; }
-  const pDot = paddle.vx * nx + paddle.vy * ny;
-  if (pDot > 0) { puck.vx += pDot * nx * 0.7; puck.vy += pDot * ny * 0.7; }
-  const sp = Math.hypot(puck.vx, puck.vy);
-  if (sp > 950) { puck.vx = puck.vx / sp * 950; puck.vy = puck.vy / sp * 950; }
+  if (sp > 1000) { puck.vx = puck.vx / sp * 1000; puck.vy = puck.vy / sp * 1000; }
 }
 
 function serve() {
+  for (const p of userTeam) { p.x = p.homeX; p.y = p.homeY; p.vx = 0; p.vy = 0; }
+  for (const p of aiTeam) { p.x = p.homeX; p.y = p.homeY; p.vx = 0; p.vy = 0; }
+  activePlayerIdx = -1;
+  aiChaser = null;
+  aiShotCooldown = 0;
+
   puck.x = FIELD_CX; puck.y = H / 2;
+  const speed = 170;
   const angle = (Math.random() - 0.5) * 0.9;
-  puck.vx = Math.sin(angle) * puckSpeed;
-  if (conceder === "user") puck.vy = Math.cos(angle) * puckSpeed;
-  else puck.vy = -Math.cos(angle) * puckSpeed;
+  puck.vx = Math.sin(angle) * speed;
+  if (conceder === "user") puck.vy = Math.cos(angle) * speed;
+  else puck.vy = -Math.cos(angle) * speed;
   state = "play";
 }
 
+function userShoot() {
+  if (state !== "play") return;
+  if (activePlayerIdx < 0) return;
+  const p = userTeam[activePlayerIdx];
+  if (!p || p.role === "goalie") return;
+  const dist = Math.hypot(p.x - puck.x, p.y - puck.y);
+  if (dist > p.r + puck.r + 30) return;
+
+  const goalCenterX = (topGoalLeft + topGoalRight) / 2;
+  const spread = (topGoalRight - topGoalLeft) * 0.4;
+  const goalX = goalCenterX + (Math.random() - 0.5) * spread;
+  const goalY = WALL;
+  const dx = goalX - puck.x;
+  const dy = goalY - puck.y;
+  const d = Math.hypot(dx, dy);
+  if (d > 0) {
+    const shotSpeed = 780;
+    puck.vx = (dx / d) * shotSpeed;
+    puck.vy = (dy / d) * shotSpeed;
+  }
+}
+
+function aiShootLogic(dt) {
+  if (aiShotCooldown > 0) aiShotCooldown -= dt;
+  if (aiShotCooldown > 0) return;
+  if (!aiChaser) return;
+
+  const puckSpeed = Math.hypot(puck.vx, puck.vy);
+  const dist = Math.hypot(aiChaser.x - puck.x, aiChaser.y - puck.y);
+  if (dist < aiChaser.r + puck.r + 12 && puckSpeed < 250) {
+    const goalCenterX = (bottomGoalLeft + bottomGoalRight) / 2;
+    const goalX = goalCenterX + (Math.random() - 0.5) * aiShotSpread;
+    const goalY = H - WALL;
+    const dx = goalX - puck.x;
+    const dy = goalY - puck.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 0) {
+      puck.vx = (dx / d) * aiShotSpeed;
+      puck.vy = (dy / d) * aiShotSpeed;
+      aiShotCooldown = 0.8;
+    }
+  }
+}
+
+// ─── Отрисовка ───
 function drawFans(side) {
   const isLeft = side === "left";
   const standX = isLeft ? 0 : FIELD_R;
@@ -679,12 +905,14 @@ function drawField() {
   ctx.beginPath(); ctx.moveTo(FIELD_L, H / 2); ctx.lineTo(FIELD_R, H / 2); ctx.stroke();
   ctx.beginPath(); ctx.arc(FIELD_CX, H / 2, 70, 0, Math.PI * 2); ctx.stroke();
 
-  ctx.fillStyle = "rgba(255,90,60,0.14)";
+  // Goal areas
+  ctx.fillStyle = "rgba(255,90,60,0.16)";
   ctx.fillRect(topGoalLeft, 0, topGoalRight - topGoalLeft, 70);
-  ctx.fillStyle = "rgba(60,160,255,0.14)";
+  ctx.fillStyle = "rgba(60,160,255,0.16)";
   ctx.fillRect(bottomGoalLeft, H - 70, bottomGoalRight - bottomGoalLeft, 70);
 
-  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  // Goal mouths
+  ctx.fillStyle = "rgba(0,0,0,0.65)";
   ctx.fillRect(topGoalLeft, 0, topGoalRight - topGoalLeft, WALL);
   ctx.fillRect(bottomGoalLeft, H - WALL, bottomGoalRight - bottomGoalLeft, WALL);
 
@@ -705,60 +933,85 @@ function drawField() {
   ctx.fillStyle = "#4af";
   ctx.fillRect(bottomGoalLeft - 6, H - WALL - 6, 8, WALL + 6);
   ctx.fillRect(bottomGoalRight - 2, H - WALL - 6, 8, WALL + 6);
-
-  for (const o of obstacles) {
-    ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
-    const grad = ctx.createRadialGradient(o.x - 6, o.y - 6, 2, o.x, o.y, o.r);
-    grad.addColorStop(0, "#5a7a9a");
-    grad.addColorStop(1, "#1a2a3a");
-    ctx.fillStyle = grad;
-    ctx.fill();
-    ctx.strokeStyle = "#5a9bd8";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
 }
 
-function drawPaddle(p, color, glow) {
-  ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 6, 0, Math.PI * 2); ctx.fillStyle = glow; ctx.fill();
-  ctx.beginPath(); ctx.arc(p.x + 3, p.y + 3, p.r, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fill();
-  ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-  ctx.beginPath(); ctx.arc(p.x, p.y, p.r - 4, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 3; ctx.stroke();
-  ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.45, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fill();
+function drawPlayer(p) {
+  // Shadow
+  ctx.beginPath();
+  ctx.arc(p.x + 2, p.y + 3, p.r, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0,0,0,0.4)";
+  ctx.fill();
+
+  // Glow
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.r + 5, 0, Math.PI * 2);
+  ctx.fillStyle = p.glow;
+  ctx.fill();
+
+  // Body
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+  ctx.fillStyle = p.color;
+  ctx.fill();
+
+  // Ring
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.r - 3, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(255,255,255,0.35)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Number
+  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  ctx.font = "bold " + Math.round(p.r * 0.95) + "px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(p.num, p.x, p.y + 1);
+}
+
+function drawActiveRing() {
+  if (activePlayerIdx < 0 || activePlayerIdx >= userTeam.length) return;
+  const p = userTeam[activePlayerIdx];
+  if (!p) return;
+  const hasPuck = Math.hypot(p.x - puck.x, p.y - puck.y) < p.r + puck.r + 18;
+
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.r + 9, 0, Math.PI * 2);
+  ctx.strokeStyle = hasPuck ? "#2ecc71" : "#00f0ff";
+  ctx.lineWidth = 3;
+  ctx.setLineDash([6, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
 }
 
 function drawPuck() {
-  ctx.beginPath(); ctx.arc(puck.x + 2, puck.y + 3, puck.r, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fill();
-  ctx.beginPath(); ctx.arc(puck.x, puck.y, puck.r, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
-  ctx.beginPath(); ctx.arc(puck.x, puck.y, puck.r - 3, 0, Math.PI * 2); ctx.strokeStyle = "#bbb"; ctx.lineWidth = 2; ctx.stroke();
-  ctx.beginPath(); ctx.arc(puck.x, puck.y, 4, 0, Math.PI * 2); ctx.fillStyle = "#999"; ctx.fill();
-}
-
-function drawHoldIndicator() {
-  if (state === "play" && aiHoldTime > 0.4 && aiRetreat <= 0) {
-    const t = Math.min(1, aiHoldTime / aiHoldLimit);
-    ctx.save();
-    ctx.beginPath(); ctx.arc(ai.x, ai.y, ai.r + 14, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(255,220,60,0.25)"; ctx.lineWidth = 6; ctx.stroke();
-    ctx.beginPath(); ctx.arc(ai.x, ai.y, ai.r + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t);
-    ctx.strokeStyle = "rgba(255,220,60,0.95)"; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.stroke();
-    ctx.restore();
-  }
-  if (aiRetreat > 0) {
-    ctx.save();
-    ctx.beginPath(); ctx.arc(ai.x, ai.y, ai.r + 14, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(160,160,160,0.5)"; ctx.lineWidth = 4;
-    ctx.setLineDash([6, 6]); ctx.stroke();
-    ctx.restore();
-  }
+  ctx.beginPath();
+  ctx.arc(puck.x + 2, puck.y + 3, puck.r, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0,0,0,0.5)";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(puck.x, puck.y, puck.r, 0, Math.PI * 2);
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(puck.x, puck.y, puck.r - 2.5, 0, Math.PI * 2);
+  ctx.strokeStyle = "#bbb";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(puck.x, puck.y, 3, 0, Math.PI * 2);
+  ctx.fillStyle = "#888";
+  ctx.fill();
 }
 
 function draw() {
   drawField();
+
+  for (const p of userTeam) drawPlayer(p);
+  for (const p of aiTeam) drawPlayer(p);
+
   drawPuck();
-  drawPaddle(user, "#4af", "rgba(80,180,255,0.18)");
-  drawPaddle(ai, "#f64", "rgba(255,100,60,0.18)");
-  drawHoldIndicator();
+  drawActiveRing();
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -788,6 +1041,7 @@ function draw() {
   }
 }
 
+// ─── Цикл ───
 let lastT = performance.now();
 function loop(t) {
   const dt = Math.min(0.033, (t - lastT) / 1000);
@@ -797,30 +1051,56 @@ function loop(t) {
   if (cheerTimerLeft > 0) cheerTimerLeft -= dt;
   if (cheerTimerRight > 0) cheerTimerRight -= dt;
 
-  if (state !== "over" && state !== "menu") {
-    const dtu = Math.max(dt, 0.001);
-    const ax = ai.x, ay = ai.y;
-    updateUser(dt);
-    updateAI(dt);
-    ai.vx = (ai.x - ax) / dtu;
-    ai.vy = (ai.y - ay) / dtu;
-
+  if (state === "play") {
+    updateActivePlayer();
+    updateAIChaser();
+    updateUserTeam(dt);
+    updateAITeam(dt);
+    updatePuck(dt);
     if (state === "play") {
-      updatePuck(dt);
-      if (state === "play") {
-        collidePaddle(user);
-        collidePaddle(ai);
-      }
-      resolveObstacles();
-    } else if (state === "goal" || state === "serve") {
-      goalTimer -= dt;
-      if (goalTimer <= 0) serve();
+      resolveAllCollisions();
+      clampAllPlayers();
+      aiShootLogic(dt);
     }
+  } else if (state === "goal" || state === "serve") {
+    // players drift back to formation
+    for (const p of userTeam) {
+      if (p.role === "goalie") updateGoalie(p, dt);
+      else moveToFormation(p, dt, "user");
+    }
+    for (const p of aiTeam) {
+      if (p.role === "goalie") updateGoalie(p, dt);
+      else moveToFormation(p, dt, "ai");
+    }
+    resolvePlayerPlayerCollisionsSimple();
+    clampAllPlayers();
+
+    goalTimer -= dt;
+    if (goalTimer <= 0) serve();
   }
+
   draw();
   requestAnimationFrame(loop);
 }
 
+function resolvePlayerPlayerCollisionsSimple() {
+  const all = [...userTeam, ...aiTeam];
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      const a = all[i], b = all[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = a.r + b.r;
+      if (dist >= minDist || dist === 0) continue;
+      const nx = dx / dist, ny = dy / dist;
+      const overlap = (minDist - dist + 0.5) / 2;
+      a.x -= nx * overlap; a.y -= ny * overlap;
+      b.x += nx * overlap; b.y += ny * overlap;
+    }
+  }
+}
+
+// ─── Полноэкранный режим и масштаб ───
 const fsBtn = document.getElementById("fs");
 fsBtn.addEventListener("click", () => {
   if (!document.fullscreenElement) document.getElementById("wrap").requestFullscreen().catch(() => {});
